@@ -32,6 +32,10 @@ export interface ContextoPintado {
   /** productos por página del catálogo: fija la cuadrícula aunque la última página venga incompleta */
   porPagina: number
   paleta: { background: string; ink: string; accent: string }
+  /** color de texto elegido en el catálogo; vacío/undefined = automático según contraste del fondo */
+  colorTexto?: string
+  /** opacidad de las imágenes de fondo (0–1); undefined = 1 */
+  opacidadFondo?: number
   fuenteTitulo: string
   /** el resto del texto de las páginas: la fuente elegida para el catálogo, o Inter */
   fuenteTexto: string
@@ -81,38 +85,131 @@ export function renglones(ctx: CanvasRenderingContext2D, texto: string, ancho: n
 
 const precio = (n: number, moneda: string) => new Intl.NumberFormat('es-MX', { style: 'currency', currency: moneda || 'MXN', maximumFractionDigits: 0 }).format(n)
 
+const canalLineal = (v: number) => {
+  const x = v / 255
+  return x <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4
+}
+
+/** Luminancia relativa WCAG (0 = negro, 1 = blanco). */
+export const luminancia = (r: number, g: number, b: number) => 0.2126 * canalLineal(r) + 0.7152 * canalLineal(g) + 0.0722 * canalLineal(b)
+
+/** Luminancia relativa de un color hex (#rgb o #rrggbb); null si no es válido. */
+export function luminanciaHex(hex: string): number | null {
+  const s = hex.trim().replace(/^#/, '')
+  const full = s.length === 3 ? s.replace(/./g, (c) => c + c) : s
+  if (!/^[0-9a-f]{6}$/i.test(full)) return null
+  const n = parseInt(full, 16)
+  return luminancia((n >> 16) & 255, (n >> 8) & 255, n & 255)
+}
+
+/** Relación de contraste WCAG (1 a 21). */
+export const contraste = (l1: number, l2: number) => (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05)
+
+const LUM_OSCURO = luminancia(20, 20, 22)
+
+/** Elige el color de texto para un fondo: si hay color manual se respeta; si no, conserva la
+ *  tinta del tema cuando cumple contraste ≥ 4.5 contra el fondo y, si no, cambia a blanco o carbón. */
+export function elegirTinta(tintaTema: string, lumFondo: number, colorTexto?: string): string {
+  if (colorTexto?.trim()) return colorTexto.trim()
+  const lumInk = luminanciaHex(tintaTema)
+  if (lumInk !== null && contraste(lumInk, lumFondo) >= 4.5) return tintaTema
+  return contraste(1, lumFondo) >= contraste(LUM_OSCURO, lumFondo) ? '#ffffff' : '#141416'
+}
+
+const luminanciasFondo = new WeakMap<ImageBitmap, number>()
+
+function luminanciaDeImagen(img: ImageBitmap, baseHex: string): number {
+  const previa = luminanciasFondo.get(img)
+  if (previa !== undefined) return previa
+  if (typeof document === 'undefined') return luminanciaHex(baseHex) ?? 0.9
+  const N = 32
+  const c = document.createElement('canvas')
+  c.width = N
+  c.height = N
+  const ctx = c.getContext('2d', { willReadFrequently: true })
+  if (!ctx) return luminanciaHex(baseHex) ?? 0.9
+  ctx.fillStyle = baseHex
+  ctx.fillRect(0, 0, N, N)
+  ctx.drawImage(img, 0, 0, N, N)
+  try {
+    const data = ctx.getImageData(0, 0, N, N).data
+    let suma = 0
+    let cuenta = 0
+    // omite el borde de 1 px (marcos decorativos) para medir la zona donde va el texto
+    for (let y = 1; y < N - 1; y++) {
+      for (let x = 1; x < N - 1; x++) {
+        const i = (y * N + x) * 4
+        suma += luminancia(data[i], data[i + 1], data[i + 2])
+        cuenta++
+      }
+    }
+    const res = cuenta ? suma / cuenta : 0.9
+    luminanciasFondo.set(img, res)
+    return res
+  } catch {
+    return luminanciaHex(baseHex) ?? 0.9
+  }
+}
+
+/** Convierte `bg_opacity` (texto 0–100 o vacío) a fracción 0–1 (vacío = 1). */
+export function parsearOpacidad(valor?: string | number | null): number {
+  if (valor === undefined || valor === null || valor === '') return 1
+  const n = Number(valor)
+  if (!Number.isFinite(n)) return 1
+  return Math.max(0, Math.min(100, n)) / 100
+}
+
+/** Pinta el color base y encima la imagen de fondo con la opacidad pedida (0–1). */
+export function pintarFondo(ctx: CanvasRenderingContext2D, w: number, h: number, img: ImageBitmap | undefined, base: string, opacidad = 1) {
+  ctx.fillStyle = base
+  ctx.fillRect(0, 0, w, h)
+  if (!img || opacidad <= 0) return
+  if (opacidad >= 1) {
+    cubrir(ctx, img, 0, 0, w, h, 'cover')
+    return
+  }
+  ctx.save()
+  ctx.globalAlpha = opacidad
+  cubrir(ctx, img, 0, 0, w, h, 'cover')
+  ctx.restore()
+}
+
+/** Tinta efectiva para una página del catálogo (manual o ajustada por contraste al fondo). */
+export function tintaDe(c: ContextoPintado, tipo: FondoPagina): string {
+  if (c.colorTexto?.trim()) return c.colorTexto.trim()
+  const img = c.fondos[tipo]
+  const op = Math.max(0, Math.min(1, c.opacidadFondo ?? 1))
+  const lumBase = luminanciaHex(c.paleta.background) ?? 0.9
+  const lumFondo = img && op > 0 ? luminanciaDeImagen(img, c.paleta.background) * op + lumBase * (1 - op) : lumBase
+  return elegirTinta(c.paleta.ink, lumFondo)
+}
+
 /** Lo que la contraportada editada pinta: el título lleva el nombre del negocio y el
  *  subtítulo es el mensaje libre. */
 export function recursosContra(c: ContextoPintado, diseno: DisenoPortada, productos: (ImageBitmap | undefined)[]): Recursos {
   return {
-    logo: c.negocio.logo, productos, tinta: c.paleta.ink, acento: c.paleta.accent, fuenteTitulo: c.fuenteTitulo, fuenteTexto: c.fuenteTexto,
+    logo: c.negocio.logo, productos, tinta: tintaDe(c, 'back'), acento: c.paleta.accent, fuenteTitulo: c.fuenteTitulo, fuenteTexto: c.fuenteTexto,
     textos: { negocio: '', titulo: c.negocio.nombre, subtitulo: diseno.subtitulo, precio: '', contacto: contactoDe(c.negocio), direccion: c.negocio.direccion },
   }
 }
 
 /** Fondo de una página (color del tema + su imagen) bajo los elementos del editor. */
 export function pintarFondoDe(ctx: CanvasRenderingContext2D, w: number, h: number, c: ContextoPintado, fondo: 'cover' | 'back') {
-  ctx.fillStyle = c.paleta.background
-  ctx.fillRect(0, 0, w, h)
-  const img = c.fondos[fondo]
-  if (img) cubrir(ctx, img, 0, 0, w, h, 'cover')
+  pintarFondo(ctx, w, h, c.fondos[fondo], c.paleta.background, c.opacidadFondo ?? 1)
 }
 
 /** Fondo de la portada (color del tema + su imagen): lo que el editor pinta bajo los elementos. */
 export function pintarFondoPortada(ctx: CanvasRenderingContext2D, w: number, h: number, c: ContextoPintado) {
-  ctx.fillStyle = c.paleta.background
-  ctx.fillRect(0, 0, w, h)
-  if (c.fondos.cover) cubrir(ctx, c.fondos.cover, 0, 0, w, h, 'cover')
+  pintarFondo(ctx, w, h, c.fondos.cover, c.paleta.background, c.opacidadFondo ?? 1)
 }
 
 export function pintarPagina(ctx: CanvasRenderingContext2D, w: number, h: number, p: PaginaPintable, c: ContextoPintado) {
   const u = w / 100 // unidad: 1 % del ancho
   ctx.save()
-  ctx.fillStyle = c.paleta.background
-  ctx.fillRect(0, 0, w, h)
-  const fondo = c.fondos[fondoDe(p)]
-  if (fondo) cubrir(ctx, fondo, 0, 0, w, h, 'cover')
-  ctx.fillStyle = c.paleta.ink
+  const tipoFondo = fondoDe(p)
+  pintarFondo(ctx, w, h, c.fondos[tipoFondo], c.paleta.background, c.opacidadFondo ?? 1)
+  const tinta = tintaDe(c, tipoFondo)
+  ctx.fillStyle = tinta
   ctx.textAlign = 'center'
   ctx.textBaseline = 'alphabetic'
   const titulo = (px: number) => `400 ${Math.round(px)}px ${c.fuenteTitulo}`
@@ -121,7 +218,7 @@ export function pintarPagina(ctx: CanvasRenderingContext2D, w: number, h: number
   if (p.tipo === 'portada' && c.portada) {
     const { diseno, productos } = c.portada
     pintarElementos(ctx, w, h, diseno.elementos, {
-      logo: c.negocio.logo, productos, tinta: c.paleta.ink, acento: c.paleta.accent, fuenteTitulo: c.fuenteTitulo, fuenteTexto: c.fuenteTexto,
+      logo: c.negocio.logo, productos, tinta, acento: c.paleta.accent, fuenteTitulo: c.fuenteTitulo, fuenteTexto: c.fuenteTexto,
       textos: { negocio: c.negocio.nombre, titulo: c.catalogo, subtitulo: diseno.subtitulo, precio: '' },
     })
   } else if (p.tipo === 'portada') {
@@ -224,20 +321,69 @@ export const REALCES: { id: Realce; nombre: string }[] = [
 /** Los renders traen margen transparente (la prenda ocupa ~80 % del cuadro): sin tarjeta, se
  *  dibujan más grandes que su zona para que la prenda la llene. */
 const ZOOM = 1.22
+/** Umbral de alfa para aislar la silueta de la prenda: descarta la marca de agua (alfa ≈ 0.28 = 71). */
+const UMBRAL_SILUETA = 90
+const MAX_SILUETA = 480
+/** Capas del brillo alrededor del contorno: [blur relativo al lado L, opacidad]. */
+const CAPAS_BRILLO: readonly [number, number][] = [
+  [0.055, 0.85],
+  [0.022, 0.95],
+]
+
+/** Convierte un buffer RGBA en una silueta blanca limpia, descartando píxeles tenues (marca de agua). */
+export function aSiluetaBlanca(rgba: Uint8ClampedArray): void {
+  const rango = 255 - UMBRAL_SILUETA
+  for (let i = 0; i < rgba.length; i += 4) {
+    const a = rgba[i + 3]
+    rgba[i] = 255
+    rgba[i + 1] = 255
+    rgba[i + 2] = 255
+    rgba[i + 3] = a <= UMBRAL_SILUETA ? 0 : Math.min(255, Math.round(((a - UMBRAL_SILUETA) / rango) * 255))
+  }
+}
+
+const siluetas = new WeakMap<ImageBitmap, HTMLCanvasElement>()
+
+function siluetaDe(render: ImageBitmap): CanvasImageSource {
+  const previa = siluetas.get(render)
+  if (previa) return previa
+  if (typeof document === 'undefined') return render
+  const k = Math.min(1, MAX_SILUETA / Math.max(render.width, render.height, 1))
+  const w = Math.max(1, Math.round(render.width * k))
+  const h = Math.max(1, Math.round(render.height * k))
+  const c = document.createElement('canvas')
+  c.width = w
+  c.height = h
+  const ctx = c.getContext('2d', { willReadFrequently: true })
+  if (!ctx) return render
+  ctx.drawImage(render, 0, 0, w, h)
+  try {
+    const img = ctx.getImageData(0, 0, w, h)
+    aSiluetaBlanca(img.data)
+    ctx.putImageData(img, 0, 0)
+    siluetas.set(render, c)
+    return c
+  } catch {
+    return render
+  }
+}
 
 /** Lo que va detrás de la prenda, centrado en (cx, cy), para una zona de lado `lado`. */
-function pintarRealce(ctx: CanvasRenderingContext2D, tipo: Realce, cx: number, cy: number, lado: number, c: ContextoPintado) {
+function pintarRealce(ctx: CanvasRenderingContext2D, tipo: Realce, cx: number, cy: number, lado: number, c: ContextoPintado, render?: ImageBitmap) {
   const r = lado * 0.42
   ctx.save()
   if (tipo === 'brillo') {
-    const g = ctx.createRadialGradient(cx, cy, 0, cx, cy, r * 1.15)
-    g.addColorStop(0, 'rgba(255,255,255,0.9)')
-    g.addColorStop(0.55, 'rgba(255,255,255,0.5)')
-    g.addColorStop(1, 'rgba(255,255,255,0)')
-    ctx.fillStyle = g
-    ctx.beginPath()
-    ctx.arc(cx, cy, r * 1.15, 0, Math.PI * 2)
-    ctx.fill()
+    if (render) {
+      const L = lado * ZOOM
+      const silueta = siluetaDe(render)
+      ctx.shadowOffsetX = 0
+      ctx.shadowOffsetY = 0
+      for (const [radio, alfa] of CAPAS_BRILLO) {
+        ctx.shadowColor = `rgba(255,255,255,${alfa})`
+        ctx.shadowBlur = L * radio
+        ctx.drawImage(silueta, cx - L / 2, cy - L / 2, L, L)
+      }
+    }
   } else if (tipo === 'disco' || tipo === 'aro') {
     ctx.globalAlpha = tipo === 'disco' ? 0.22 : 0.5
     ctx.beginPath()
@@ -281,13 +427,13 @@ export function pintarProducto(ctx: CanvasRenderingContext2D, rect: { x: number;
   const lado = Math.min(cw, ch - pie)
   const cx = x + cw / 2
   const cy = y + (ch - pie) / 2
-  pintarRealce(ctx, c.realce, cx, cy, lado, c)
+  pintarRealce(ctx, c.realce, cx, cy, lado, c, p.render)
   if (p.render) {
     const L = lado * ZOOM
     ctx.drawImage(p.render, cx - L / 2, cy - L / 2, L, L)
   }
   const fs = (n === 4 ? 3.8 : 4.6) * u
-  ctx.fillStyle = c.paleta.ink
+  ctx.fillStyle = tintaDe(c, 'products')
   ctx.textAlign = 'left'
   ctx.font = `600 ${Math.round(fs)}px ${c.fuenteTexto}`
   const nombre = renglones(ctx, p.name, cw - 2 * u, 1)[0] ?? ''

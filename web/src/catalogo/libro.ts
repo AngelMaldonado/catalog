@@ -5,7 +5,7 @@ import { useQuery } from '@tanstack/react-query'
 import { pb } from '../lib/pb'
 import { FONDOS, type Catalog, type Category, type FondoPagina, type GarmentTemplate, type Product, type ProductRender, type Settings, type SpecialPage } from '../lib/types'
 import { maquetar, type Modo } from './maquetar'
-import { INTER, type ContextoPintado, type EspecialPintable, type PaginaPintable, type ProductoPintable } from './pintar'
+import { INTER, parsearOpacidad, type ContextoPintado, type EspecialPintable, type PaginaPintable, type ProductoPintable } from './pintar'
 import { renderPrincipal } from '../lib/mockup/productos'
 import { cargarFuente } from '../lib/fuentes'
 
@@ -74,7 +74,7 @@ export async function cargarLibro(catalogId: string, modo: Modo): Promise<Libro>
         sort: p.sort,
         name: p.name,
         price: p.price,
-        colores: (t?.colors ?? []).filter((c) => p.colors.includes(c.name)),
+        colores: p.direct_mockup ? [] : (t?.colors ?? []).filter((c) => p.colors.includes(c.name)),
         render: r ? await archivo(r, grande ? r.img_960 : r.img_480, token) : undefined,
       }
     }),
@@ -100,6 +100,8 @@ export async function cargarLibro(catalogId: string, modo: Modo): Promise<Libro>
       moneda: negocio.currency,
       porPagina: Number(catalogo.layout),
       paleta: tema?.palette ?? { background: '#f4efe6', ink: '#2a2118', accent: '#b0643a' },
+      colorTexto: catalogo.text_color || undefined,
+      opacidadFondo: parsearOpacidad(catalogo.bg_opacity),
       fuenteTitulo: familia ?? familiaTema ?? tema?.fonts?.title ?? 'Georgia, serif',
       fuenteTexto: familia ?? INTER,
       fondos,

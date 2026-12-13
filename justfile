@@ -4,6 +4,9 @@ pb_version := "0.40.6"
 pb_port := "8097"
 web_port := "5177"
 session := "ayetec-catalog"
+dev_superuser := "admin@local.test"
+dev_user := "dueno@local.test"
+dev_pass := "1234567890"
 docker_context := env("CATALOG_DOCKER_CONTEXT", "reko-3")
 pb := ".bin/pocketbase --dir=pb_data --migrationsDir=pb/pb_migrations --hooksDir=pb/pb_hooks"
 
@@ -43,12 +46,22 @@ hooks:
 dev:
     #!/usr/bin/env bash
     set -euo pipefail
-    if tmux has-session -t {{session}} 2>/dev/null; then echo "ya corre: tmux attach -t {{session}}"; exit 0; fi
+    info() {
+      echo "Panel admin: http://localhost:{{web_port}}/admin  ({{dev_user}} / {{dev_pass}})"
+      echo "PocketBase:  http://127.0.0.1:{{pb_port}}/_/      ({{dev_superuser}} / {{dev_pass}})"
+    }
+    if tmux has-session -t {{session}} 2>/dev/null; then
+      echo "ya corre: tmux attach -t {{session}}"
+      info
+      exit 0
+    fi
+    CATALOG_SEED_DIR=pb/seed {{pb}} superuser upsert {{dev_superuser}} {{dev_pass}} >/dev/null
+    CATALOG_SEED_DIR=pb/seed {{pb}} user upsert {{dev_user}} {{dev_pass}} >/dev/null
     tmux new-session -d -s {{session}} -n pb -c "$PWD"
     tmux send-keys -t {{session}}:pb "CATALOG_SEED_DIR=pb/seed {{pb}} serve --http=127.0.0.1:{{pb_port}}" Enter
     tmux new-window -t {{session}} -n web -c "$PWD/web"
     tmux send-keys -t {{session}}:web "CATALOG_PB_URL=http://127.0.0.1:{{pb_port}} pnpm dev --port {{web_port}}" Enter
-    echo "PocketBase http://127.0.0.1:{{pb_port}}/_/  ·  web http://localhost:{{web_port}}/admin"
+    info
     if [ -t 1 ] && [ -z "${TMUX:-}" ]; then tmux attach -t {{session}}; else echo "tmux attach -t {{session}}"; fi
 
 # cierra la sesión de desarrollo

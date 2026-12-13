@@ -27,7 +27,7 @@ export default function Ficha({ fuente, producto, whatsapp, moneda, slug, onClos
   }, [producto])
 
   useEffect(() => {
-    if (!producto || !color) return
+    if (!producto || (producto.colores.length > 0 && !color)) return
     let vivo = true
     fuente.render(producto.id, color, '960', variante || undefined).then((bmp) => {
       const c = lienzo.current

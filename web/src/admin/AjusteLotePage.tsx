@@ -41,23 +41,29 @@ export function AjusteLotePage() {
   const actual = lista[i]
   const t = actual?.expand?.template
   const d = actual?.expand?.design
-  const arte = useQuery({ queryKey: ['arte', d?.id], queryFn: () => arteDe(d!), enabled: !!d, staleTime: Infinity })
+  const arte = useQuery({ queryKey: ['arte', d?.id], queryFn: () => arteDe(d!), enabled: !!d && !actual?.direct_mockup, staleTime: Infinity })
 
-  // se parte de la colocación del primero
+  // se parte de la colocación del primero que usa plantilla
+  const primeroConPlantilla = lista.find((p) => !p.direct_mockup)
   const [col, setCol] = useState<Colocacion>(COLOCACION_INICIAL)
   useEffect(() => {
-    if (lista[0]) setCol(lista[0].placement ?? COLOCACION_INICIAL)
-  }, [lista[0]?.id]) // eslint-disable-line react-hooks/exhaustive-deps
+    if (primeroConPlantilla) setCol(primeroConPlantilla.placement ?? COLOCACION_INICIAL)
+  }, [primeroConPlantilla?.id]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const [precio, setPrecio] = useState('')
   const [progreso, setProgreso] = useState<string | null>(null)
   async function guardar() {
     if (!lista.length || !negocio) return
-    const total = lista.reduce((n, p) => n + totalRenders(plantillasDe(p, todas), p.colors), 0)
+    const total = lista.reduce((n, p) => (p.direct_mockup ? n : n + totalRenders(plantillasDe(p, todas), p.colors)), 0)
     let hechos = 0
-    setProgreso(`0 de ${total} imágenes`)
+    setProgreso(total ? `0 de ${total} imágenes` : 'Guardando…')
     try {
       for (const p of lista) {
+        if (p.direct_mockup) {
+          if (precio) await pb.collection('products').update(p.id, { price: Number(precio) || 0 })
+          qc.invalidateQueries({ queryKey: ['product', p.id] })
+          continue
+        }
         const diseno = p.expand!.design!
         const a = await qc.fetchQuery({ queryKey: ['arte', diseno.id], queryFn: () => arteDe(diseno), staleTime: Infinity })
         let antes = 0
@@ -87,8 +93,15 @@ export function AjusteLotePage() {
     <EditorConCajon
       encabezado={<Encabezado titulo={n ? `Ajustar ${n} productos` : 'Ajustar productos'} atras={`/admin/catalogos/${id}`} />}
       vista={
-        <VistaColocacion plantilla={t} arte={arte.data} hex={hex} col={col} onCol={setCol}
-          esquina={n > 1 && <span className="rounded-full bg-background/90 px-2.5 py-1 text-xs font-medium tabular-nums shadow-sm">{i + 1} de {n}</span>} />
+        actual?.direct_mockup ? (
+          <div className="relative mx-auto flex aspect-square w-full max-w-md items-center justify-center rounded-3xl bg-muted/60 p-6 text-center text-sm text-muted-foreground">
+            {n > 1 && <span className="absolute top-3 right-3 rounded-full bg-background/90 px-2.5 py-1 text-xs font-medium text-foreground tabular-nums shadow-sm">{i + 1} de {n}</span>}
+            Este producto usa su propio mockup; sólo se actualizará su precio si escribes uno.
+          </div>
+        ) : (
+          <VistaColocacion plantilla={t} arte={arte.data} hex={hex} col={col} onCol={setCol}
+            esquina={n > 1 && <span className="rounded-full bg-background/90 px-2.5 py-1 text-xs font-medium tabular-nums shadow-sm">{i + 1} de {n}</span>} />
+        )
       }
       debajo={
         n > 1 && (
@@ -104,7 +117,7 @@ export function AjusteLotePage() {
         )
       }
       guardar={
-        <Button size="lg" className="w-full" disabled={!n || !arte.data || !todas.length || progreso !== null} onClick={guardar}>
+        <Button size="lg" className="w-full" disabled={!n || (!actual?.direct_mockup && !arte.data) || !todas.length || progreso !== null} onClick={guardar}>
           {progreso ? (
             <>
               <LoaderCircle className="animate-spin" /> {progreso}

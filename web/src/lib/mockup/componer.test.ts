@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { aplicar, homografiaDesdeUnitario, invertir, type Cuad } from './homografia'
-import { componer, proporcionArea } from './componer'
+import { cajaContenido, componer, proporcionArea } from './componer'
 
 const rect: Cuad = [[0.25, 0.25], [0.75, 0.25], [0.75, 0.75], [0.25, 0.75]]
 const trapecio: Cuad = [[0.36, 0.27], [0.64, 0.27], [0.665, 0.52], [0.335, 0.52]]
@@ -39,10 +39,13 @@ describe('componer', () => {
     expect(out[i]).toBe(Math.round(200 * (128 / 255)))
     expect(out[i + 1]).toBe(Math.round(100 * (128 / 255)))
   })
-  it('en tintes oscuros realza las luces altas para no aplanar la tela', () => {
+  it('en tintes oscuros conserva profundidad de negro y contraste en pliegues', () => {
     const size = 4
-    const plano = componer({ size, sombreado: lisa(size, 255), mascara: lisa(size, 255), tinte: [29, 29, 31], area: rect })
-    expect(plano[0]).toBeGreaterThan(29) // 29 + (1 − 0.92) × 1.6 × 255 ≈ 61
+    const luz = componer({ size, sombreado: lisa(size, 255), mascara: lisa(size, 255), tinte: [20, 20, 22], area: rect })
+    const pliegue = componer({ size, sombreado: lisa(size, 230), mascara: lisa(size, 255), tinte: [20, 20, 22], area: rect })
+    expect(luz[0]).toBeGreaterThan(20) // 20 + (1 − 0.93) × 0.75 × 255 ≈ 33
+    expect(luz[0]).toBeLessThan(40) // sigue siendo negro profundo, no gris lavado
+    expect(pliegue[0]).toBeLessThan(Math.round(20 * (230 / 255))) // sombras de pliegues más profundas
   })
   it('estampa el diseño dentro del área y nada fuera de ella', () => {
     const size = 40
@@ -91,5 +94,19 @@ describe('perspectiva fuera del área', () => {
     const rojo = (x: number, y: number) => px[(y * size + x) * 4 + 1] < 50
     expect(rojo(25, 35)).toBe(true) // dentro del área
     expect(rojo(25, 5)).toBe(false) // arriba del horizonte: antes salía reflejado
+  })
+})
+
+describe('cajaContenido', () => {
+  it('recorta el margen transparente y deja intacto el contenido visible', () => {
+    const rgba = new Uint8ClampedArray(10 * 10 * 4)
+    // píxeles visibles de (2,3) a (6,8)
+    for (let y = 3; y <= 8; y++) for (let x = 2; x <= 6; x++) rgba[(y * 10 + x) * 4 + 3] = 255
+    // ruido casi invisible fuera de la caja
+    rgba[3] = 10
+    expect(cajaContenido(rgba, 10, 10)).toEqual({ x: 2, y: 3, w: 5, h: 6 })
+  })
+  it('si toda la imagen es transparente, devuelve el cuadro completo', () => {
+    expect(cajaContenido(new Uint8ClampedArray(4 * 4 * 4), 4, 4)).toEqual({ x: 0, y: 0, w: 4, h: 4 })
   })
 })

@@ -68,6 +68,8 @@ function libro(cat) {
       portada: json(cat, 'cover_layout') || null,
       contraportada: json(cat, 'back_layout') || null,
       fuente: cat.getString('title_font'),
+      colorTexto: cat.getString('text_color'),
+      opacidadFondo: cat.getString('bg_opacity'),
       realce: cat.getString('product_highlight') || 'brillo',
     },
     tema: { palette: json(tema, 'palette'), fonts: json(tema, 'fonts'), fondos },
@@ -78,14 +80,23 @@ function libro(cat) {
     },
     categorias: $app.findRecordsByFilter('categories', '', 'sort,name', 0, 0).map((c) => ({ id: c.id, name: c.getString('name'), sort: c.getInt('sort') })),
     productos: productos.map((p) => {
+      const rs = porProducto[p.id] || []
+      const urls = (r) => ({ r480: r ? urlFirmada(r.id, '480', exp) : '', r960: r ? urlFirmada(r.id, '960', exp) : '' })
+      if (p.getBool('direct_mockup')) {
+        return {
+          id: p.id, category: p.getString('category'), sort: p.getInt('sort'), name: p.getString('name'), price: p.getFloat('price'),
+          sizes: json(p, 'sizes') || [],
+          variantes: [],
+          colores: [],
+          ...urls(rs[0]),
+        }
+      }
       const t = plantilla(p.getString('template'))
       const elegidos = json(p, 'colors') || []
-      const rs = porProducto[p.id] || []
       // variantes ofrecidas («Con gorro», «Sin gorro»); la primera es la de las páginas. Un render
       // sin `template` es de la plantilla del producto (anterior a las variantes).
       const ids = p.getStringSlice('variants').length ? p.getStringSlice('variants') : [t.id]
       const variante = (r) => r.getString('template') || t.id
-      const urls = (r) => ({ r480: r ? urlFirmada(r.id, '480', exp) : '', r960: r ? urlFirmada(r.id, '960', exp) : '' })
       return {
         id: p.id, category: p.getString('category'), sort: p.getInt('sort'), name: p.getString('name'), price: p.getFloat('price'),
         sizes: json(p, 'sizes') || [],

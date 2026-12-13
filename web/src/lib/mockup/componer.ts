@@ -95,10 +95,11 @@ export function componer({ size, sombreado, mascara, tinte, area, arte, colocaci
       const a = mascara[i]
       if (a === 0) continue
       const s = sombreado[i] / 255
-      const up = lift ? Math.max(0, s - 0.92) * 1.6 : 0
-      let r = tr * s + up
-      let g = tg * s + up
-      let b = tb * s + up
+      const sd = lift ? Math.pow(s, 2.5) : s
+      const up = lift ? Math.max(0, s - 0.93) * 0.75 : 0
+      let r = tr * sd + up
+      let g = tg * sd + up
+      let b = tb * sd + up
 
       if (arte && x >= x0 && x <= x1 && y >= y0 && y <= y1 && (!libre || denominador(inv, x + 0.5, y + 0.5) / wCentro > 0.2)) {
         const [u, v] = aplicar(inv, x + 0.5, y + 0.5)
@@ -127,6 +128,22 @@ export function componer({ size, sombreado, mascara, tinte, area, arte, colocaci
     }
   }
   return out
+}
+
+/** Rectángulo del contenido visible (alfa > 16) en un buffer RGBA; si está vacío devuelve todo. */
+export function cajaContenido(rgba: Uint8ClampedArray, w: number, h: number): { x: number; y: number; w: number; h: number } {
+  let x0 = w, y0 = h, x1 = -1, y1 = -1
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      if (rgba[(y * w + x) * 4 + 3] > 16) {
+        if (x < x0) x0 = x
+        if (x > x1) x1 = x
+        if (y < y0) y0 = y
+        if (y > y1) y1 = y
+      }
+    }
+  }
+  return x1 < x0 ? { x: 0, y: 0, w, h } : { x: x0, y: y0, w: x1 - x0 + 1, h: y1 - y0 + 1 }
 }
 
 function bilineal({ rgba, w }: Arte, x: number, y: number): [number, number, number, number] {

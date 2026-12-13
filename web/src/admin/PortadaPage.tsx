@@ -5,15 +5,15 @@ import { LoaderCircle, RotateCcw } from 'lucide-react'
 import { toast } from 'sonner'
 import { pb } from '../lib/pb'
 import { useProductosCatalogo, useTokenArchivos } from '../lib/datos'
-import { FUENTES, cargarFuente } from '../lib/fuentes'
-import { cn } from '../lib/utils'
+import { cargarFuente } from '../lib/fuentes'
 import { useLibro } from '../catalogo/libro'
-import { INTER, pintarFondoDe, recursosContra } from '../catalogo/pintar'
+import { INTER, pintarFondoDe, recursosContra, tintaDe } from '../catalogo/pintar'
 import { INICIAL, PRODUCTOS, SUGERENCIAS, aplicarSugerencia, type DisenoPortada, type IdElemento, type Lado, type Recursos } from '../catalogo/lienzo'
 import { Encabezado } from '../components/shell/Encabezado'
 import { Button } from '../components/ui/button'
 import { Input, Label } from '../components/ui/input'
 import { Segmentado } from '../components/ui/controles'
+import { SelectorFuente } from '../components/ui/SelectorFuente'
 import { LienzoEditable } from '../components/lienzo/LienzoEditable'
 import { ControlesElementos, ElegirProductos } from '../components/lienzo/PanelLienzo'
 import { EditorConCajon } from './colocacion/EditorConCajon'
@@ -59,10 +59,6 @@ export function PortadaPage() {
   useEffect(() => {
     cargarFuente(libro.data?.catalogo.expand?.theme?.fonts?.fuente).then(setFamiliaTema)
   }, [libro.data])
-  // las muestras del selector se ven en su propia letra
-  useEffect(() => {
-    FUENTES.forEach((f) => void cargarFuente(f.id))
-  }, [])
 
   useEffect(() => {
     if (!libro.data || disenos.portada) return
@@ -96,7 +92,7 @@ export function PortadaPage() {
     if (!c || !diseno) return null
     if (lado === 'contraportada') return recursosContra(c, diseno, productos.contraportada)
     return {
-      logo: c.negocio.logo, productos: productos.portada, tinta: c.paleta.ink, acento: c.paleta.accent, fuenteTitulo: c.fuenteTitulo, fuenteTexto: c.fuenteTexto,
+      logo: c.negocio.logo, productos: productos.portada, tinta: tintaDe(c, 'cover'), acento: c.paleta.accent, fuenteTitulo: c.fuenteTitulo, fuenteTexto: c.fuenteTexto,
       textos: { negocio: c.negocio.nombre, titulo: c.catalogo, subtitulo: diseno.subtitulo, precio: '' },
     }
   }, [c, diseno, lado, productos])
@@ -173,16 +169,8 @@ export function PortadaPage() {
               </div>
             </div>
             <div className="space-y-2">
-              <p className="text-sm font-medium">Fuente del catálogo (títulos y textos)</p>
-              <div className="-mx-3 flex gap-2 overflow-x-auto px-3 pb-1" data-vaul-no-drag>
-                {[{ id: '', nombre: 'Del tema', familia: familiaTema }, ...FUENTES].map((f) => (
-                  <button key={f.id || 'tema'} type="button" aria-pressed={(fuente ?? '') === f.id} onClick={() => setFuente(f.id)}
-                    className={cn('h-14 shrink-0 rounded-2xl border px-4 text-xl', (fuente ?? '') === f.id ? 'border-acento bg-acento-tinte text-acento-texto' : '')}
-                    style={{ fontFamily: f.familia }} title={f.nombre}>
-                    {f.id ? c?.catalogo.split(' ')[0] || 'Navidad' : 'Del tema'}
-                  </button>
-                ))}
-              </div>
+              <Label htmlFor="portada-fuente">Fuente del catálogo (títulos y textos)</Label>
+              <SelectorFuente id="portada-fuente" valor={fuente ?? ''} onCambio={setFuente} familiaTema={familiaTema} />
             </div>
             <ControlesElementos elementos={diseno.elementos} onElementos={(elementos) => setDiseno((d) => ({ ...d, elementos }))}
               seleccion={seleccion} onSeleccion={setSeleccion} nombres={contra ? NOMBRES_CONTRA : undefined} />

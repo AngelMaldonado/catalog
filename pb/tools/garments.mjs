@@ -227,7 +227,7 @@ if (process.argv.includes('--preview')) {
     <circle cx="300" cy="300" r="270" fill="none" stroke="#c0392b" stroke-width="36"/>
     <text x="300" y="285" font-family="Georgia" font-size="120" font-weight="700" text-anchor="middle" fill="#1e8449">FELIZ</text>
     <text x="300" y="400" font-family="Georgia" font-size="96" font-weight="700" text-anchor="middle" fill="#c0392b">NAVIDAD</text></svg>`)
-  const tints = { Blanco: [255, 255, 255], Negro: [29, 29, 31], Rojo: [179, 33, 45], Arena: [216, 199, 168] }
+  const tints = { Blanco: [255, 255, 255], Negro: [20, 20, 22], Rojo: [179, 33, 45], Arena: [216, 199, 168] }
   const tiles = []
   for (const kind of KINDS) {
     const shade = await sharp(join(DIR, `${kind}-shading.png`)).resize(S).extractChannel(0).raw().toBuffer()
@@ -244,9 +244,10 @@ if (process.argv.includes('--preview')) {
       for (let i = 0; i < S * S; i++) {
         const s = shade[i] / 255
         const a = alpha[i] / 255
-        // dark fabrics: multiply alone flattens folds; lift highlights a little
-        const lift = dark ? Math.max(0, s - 0.92) * 1.6 : 0
-        let c = t.map((v) => (v / 255) * s + lift)
+        // dark fabrics: deepen fold shadows and lift highlights gently so black stays rich
+        const sd = dark ? Math.pow(s, 2.5) : s
+        const lift = dark ? Math.max(0, s - 0.93) * 0.75 : 0
+        let c = t.map((v) => (v / 255) * sd + lift)
         const x = i % S, y = (i - x) / S
         if (x >= ax && x < ax + side && y >= ay && y < ay + side) {
           const j = ((y - ay) * side + (x - ax)) * 4

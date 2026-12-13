@@ -4,11 +4,11 @@ import { useNavigate, useParams } from 'react-router'
 import { LoaderCircle, Trash2 } from 'lucide-react'
 import { toast } from 'sonner'
 import { pb } from '../lib/pb'
-import type { Product } from '../lib/types'
+import type { Product, ProductRender } from '../lib/types'
 import { useNegocio } from '../lib/negocio'
 import { COLOCACION_INICIAL, type Colocacion } from '../lib/mockup/componer'
 import { arteDe, borrarProducto, guardarProducto, idsVariantes, variantesDe } from '../lib/mockup/productos'
-import { useCategorias, usePlantillas } from '../lib/datos'
+import { useCategorias, usePlantillas, useTokenArchivos } from '../lib/datos'
 import { Encabezado } from '../components/shell/Encabezado'
 import { Button } from '../components/ui/button'
 import { Input, Label } from '../components/ui/input'
@@ -25,9 +25,16 @@ export function ProductEditorPage() {
   const { data: categorias = [] } = useCategorias()
   const { data: todas = [] } = usePlantillas()
   const producto = useQuery({ queryKey: ['product', pid], queryFn: () => pb.collection('products').getOne<Product>(pid, { expand: 'template,design' }) })
+  const directo = !!producto.data?.direct_mockup
   const t = producto.data?.expand?.template
   const d = producto.data?.expand?.design
-  const arte = useQuery({ queryKey: ['arte', d?.id], queryFn: () => arteDe(d!), enabled: !!d, staleTime: Infinity })
+  const arte = useQuery({ queryKey: ['arte', d?.id], queryFn: () => arteDe(d!), enabled: !!d && !directo, staleTime: Infinity })
+  const { data: token } = useTokenArchivos()
+  const renderDirecto = useQuery({
+    queryKey: ['product_render', pid],
+    enabled: directo,
+    queryFn: () => pb.collection('product_renders').getFirstListItem<ProductRender>(pb.filter('product = {:p}', { p: pid })),
+  })
 
   const [col, setCol] = useState<Colocacion>(COLOCACION_INICIAL)
   const [colores, setColores] = useState<string[]>([])
@@ -53,7 +60,29 @@ export function ProductEditorPage() {
   }, [producto.data])
 
   async function guardar() {
-    if (!producto.data || !t || !arte.data || !negocio) return
+    if (!producto.data) return
+    if (directo) {
+      setProgreso('Guardando…')
+      try {
+        await pb.collection('products').update(producto.data.id, {
+          name: nombre.trim() || producto.data.name,
+          price: Number(precio) || 0,
+          category: categoria,
+        })
+        toast.success('Producto guardado')
+        qc.invalidateQueries({ queryKey: ['products', id] })
+        qc.invalidateQueries({ queryKey: ['product', pid] })
+        qc.invalidateQueries({ queryKey: ['libro', id] })
+        navigate(`/admin/catalogos/${id}`, { viewTransition: true })
+      } catch (e) {
+        console.error(e)
+        toast.error('No se pudo guardar el producto.')
+      } finally {
+        setProgreso(null)
+      }
+      return
+    }
+    if (!t || !arte.data || !negocio) return
     if (!colores.length) return toast.error('Elige al menos un color.')
     if (!variantes.length) return toast.error('Elige al menos una variante.')
     // en el orden de la prenda; sólo la principal = lista vacía (como los productos de antes)
@@ -63,6 +92,7 @@ export function ProductEditorPage() {
       toast.success('Producto guardado')
       qc.invalidateQueries({ queryKey: ['products', id] })
       qc.invalidateQueries({ queryKey: ['product', pid] })
+      qc.invalidateQueries({ queryKey: ['libro', id] })
       navigate(`/admin/catalogos/${id}`, { viewTransition: true })
     } catch (e) {
       console.error(e)
@@ -89,12 +119,22 @@ export function ProductEditorPage() {
   // la prenda y sus variantes («Con gorro», «Sin gorro»); la vista previa muestra la elegida
   const opciones = t ? variantesDe(t, todas) : []
   const tVista = opciones.find((v) => v.id === vistaVariante) ?? t
-  const listo = !!t && !!arte.data && !!todas.length
+  const listo = directo ? !!producto.data : !!t && !!arte.data && !!todas.length
   const hex = tVista?.colors.find((c) => c.name === vista)?.hex ?? '#ffffff'
   return (
     <EditorConCajon
       encabezado={<Encabezado titulo={producto.data?.name ?? 'Producto'} atras={`/admin/catalogos/${id}`} />}
-      vista={<VistaColocacion plantilla={tVista} arte={arte.data} hex={hex} col={col} onCol={setCol} />}
+      vista={
+        directo ? (
+          <div className="mx-auto flex aspect-square w-full max-w-md items-center justify-center overflow-hidden rounded-3xl bg-muted/60">
+            {renderDirecto.data && token && (
+              <img src={pb.files.getURL(renderDirecto.data, renderDirecto.data.img_960, { token })} alt="" className="size-full object-contain" draggable={false} />
+            )}
+          </div>
+        ) : (
+          <VistaColocacion plantilla={tVista} arte={arte.data} hex={hex} col={col} onCol={setCol} />
+        )
+      }
       guardar={
         <Button size="lg" className="w-full" disabled={!listo || progreso !== null} onClick={guardar}>
           {progreso ? (
@@ -108,8 +148,8 @@ export function ProductEditorPage() {
       }
       controles={
         <div className="space-y-4">
-          <ControlesColocacion col={col} onCol={setCol} />
-          {opciones.length > 1 && (
+          {!directo && <ControlesColocacion col={col} onCol={setCol} />}
+          {!directo && opciones.length > 1 && (
             <fieldset className="space-y-2">
               <legend className="text-sm font-medium">Variantes (toca para ver; el círculo la incluye)</legend>
               <div className="flex flex-wrap gap-2">
@@ -131,29 +171,31 @@ export function ProductEditorPage() {
               </div>
             </fieldset>
           )}
-          <fieldset className="space-y-2">
-            <legend className="text-sm font-medium">Colores (toca para ver; el círculo lo incluye)</legend>
-            <div className="flex flex-wrap gap-2">
-              {t?.colors.map((c) => {
-                const incluido = colores.includes(c.name)
-                return (
-                  <span key={c.name} className={cn('flex h-10 items-center gap-2.5 rounded-full border pr-4 pl-2.5', vista === c.name && 'border-acento bg-acento-tinte')}>
-                    <button
-                      type="button"
-                      aria-label={incluido ? `Quitar ${c.name}` : `Incluir ${c.name}`}
-                      aria-pressed={incluido}
-                      onClick={() => setColores((l) => (incluido ? l.filter((x) => x !== c.name) : [...l, c.name]))}
-                      className={cn('size-5 shrink-0 rounded-full ring-1 ring-black/15', incluido && 'ring-2 ring-acento ring-offset-2 ring-offset-background')}
-                      style={{ background: c.hex }}
-                    />
-                    <button type="button" onClick={() => setVista(c.name)} className={cn('text-sm', !incluido && 'text-muted-foreground line-through')}>
-                      {c.name}
-                    </button>
-                  </span>
-                )
-              })}
-            </div>
-          </fieldset>
+          {!directo && (
+            <fieldset className="space-y-2">
+              <legend className="text-sm font-medium">Colores (toca para ver; el círculo lo incluye)</legend>
+              <div className="flex flex-wrap gap-2">
+                {t?.colors.map((c) => {
+                  const incluido = colores.includes(c.name)
+                  return (
+                    <span key={c.name} className={cn('flex h-10 items-center gap-2.5 rounded-full border pr-4 pl-2.5', vista === c.name && 'border-acento bg-acento-tinte')}>
+                      <button
+                        type="button"
+                        aria-label={incluido ? `Quitar ${c.name}` : `Incluir ${c.name}`}
+                        aria-pressed={incluido}
+                        onClick={() => setColores((l) => (incluido ? l.filter((x) => x !== c.name) : [...l, c.name]))}
+                        className={cn('size-5 shrink-0 rounded-full ring-1 ring-black/15', incluido && 'ring-2 ring-acento ring-offset-2 ring-offset-background')}
+                        style={{ background: c.hex }}
+                      />
+                      <button type="button" onClick={() => setVista(c.name)} className={cn('text-sm', !incluido && 'text-muted-foreground line-through')}>
+                        {c.name}
+                      </button>
+                    </span>
+                  )
+                })}
+              </div>
+            </fieldset>
+          )}
 
           <div className="space-y-2">
             <Label htmlFor="nombre-producto">Nombre</Label>

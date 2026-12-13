@@ -61,7 +61,7 @@ export async function duplicarCatalogo(origen: Catalog, onAvance: (texto: string
     onAvance(`Productos ${i + 1}/${productos.length}`)
     const nuevo = await pb.collection('products').create({
       catalog: copia.id, design: mapaDisenos.get(p.design), template: p.template, category: p.category, name: p.name,
-      price: p.price, placement: p.placement, colors: p.colors, sizes: p.sizes, sort: p.sort,
+      price: p.price, placement: p.placement, colors: p.colors, sizes: p.sizes, sort: p.sort, direct_mockup: !!p.direct_mockup,
     })
     for (const r of renders.filter((x) => x.product === p.id)) {
       const f = new FormData()

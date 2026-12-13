@@ -5,7 +5,7 @@ import type { FondoPagina } from '../lib/types'
 import { maquetar, type Modo } from '../catalogo/maquetar'
 import type { DisenoPortada } from '../catalogo/lienzo'
 import { cargarFuente } from '../lib/fuentes'
-import { INTER, pintarPagina, type Realce, type ContextoPintado, type EspecialPintable, type PaginaPintable, type ProductoPintable } from '../catalogo/pintar'
+import { INTER, parsearOpacidad, pintarPagina, type Realce, type ContextoPintado, type EspecialPintable, type PaginaPintable, type ProductoPintable } from '../catalogo/pintar'
 
 export interface ColorVisor {
   name: string
@@ -25,9 +25,12 @@ export interface ProductoVisor {
   /** «Con gorro», «Sin gorro»…; vacío si sólo hay una */
   variantes: { id: string; name: string }[]
   colores: ColorVisor[]
+  /** URLs directas cuando el producto usa su propio mockup (sin colores) */
+  r480?: string
+  r960?: string
 }
 export interface RespuestaVisor {
-  catalogo: { id: string; name: string; slug: string; page_turn: 'rigid' | 'realistic'; layout: '1' | '2' | '4'; category_order: string[]; portada: DisenoPortada | null; contraportada: DisenoPortada | null; fuente: string; realce: Realce }
+  catalogo: { id: string; name: string; slug: string; page_turn: 'rigid' | 'realistic'; layout: '1' | '2' | '4'; category_order: string[]; portada: DisenoPortada | null; contraportada: DisenoPortada | null; fuente: string; colorTexto?: string; opacidadFondo?: string; realce: Realce }
   tema: { palette: ContextoPintado['paleta']; fonts: { title: string; body: string; fuente?: string }; fondos: Record<FondoPagina, string> }
   negocio: { nombre: string; logo: string; whatsapp: string; instagram: string; facebook: string; tiktok: string; direccion: string; moneda: string }
   categorias: { id: string; name: string; sort: number }[]
@@ -72,6 +75,8 @@ export class FuentePaginas {
       moneda: datos.negocio.moneda,
       porPagina: Number(datos.catalogo.layout),
       paleta: datos.tema.palette,
+      colorTexto: datos.catalogo.colorTexto || undefined,
+      opacidadFondo: parsearOpacidad(datos.catalogo.opacidadFondo),
       fuenteTitulo: datos.tema.fonts?.title ?? 'Georgia, serif',
       fuenteTexto: INTER,
       fondos: {},
@@ -129,9 +134,10 @@ export class FuentePaginas {
   /** Render (480 o 960) de un color de un producto, en su primera variante o la pedida. */
   render(productoId: string, color: string, tam: '480' | '960', variante?: string) {
     return this.bitmap(`r:${productoId}:${color}:${variante ?? ''}:${tam}`, () => {
-      const c = this.productos.get(productoId)?.colores.find((x) => x.name === color)
-      const urls = (variante && c?.variantes?.[variante]) || c
-      return urls ? (tam === '480' ? urls.r480 : urls.r960) : ''
+      const pr = this.productos.get(productoId)
+      const c = color ? pr?.colores.find((x) => x.name === color) : undefined
+      const urls = (variante && c?.variantes?.[variante]) || c || pr
+      return urls ? (tam === '480' ? urls.r480 ?? '' : urls.r960 ?? '') : ''
     })
   }
 
@@ -146,14 +152,14 @@ export class FuentePaginas {
     if (editada) {
       editada.productos = await Promise.all(
         editada.diseno.productos.map((pid) => {
-          const color = this.productos.get(pid)?.colores[0]?.name
-          return color ? this.render(pid, color, '960') : undefined
+          const pr = this.productos.get(pid)
+          return pr ? this.render(pid, pr.colores[0]?.name ?? '', '960') : undefined
         }),
       )
     }
     if (p.tipo === 'productos') {
       const tam = this.contexto.porPagina === 1 ? '960' : '480'
-      const productos = await Promise.all(p.productos.map(async (pr) => ({ ...pr, render: pr.colores[0] ? await this.render(pr.id, pr.colores[0].name, tam) : undefined })))
+      const productos = await Promise.all(p.productos.map(async (pr) => ({ ...pr, render: await this.render(pr.id, pr.colores[0]?.name ?? '', tam) })))
       return { ...p, productos }
     }
     if (p.tipo === 'especial') {

@@ -236,7 +236,7 @@ function Tarjeta({ item: { producto, render }, catalogo, moneda, seleccionada, o
       <div className="p-3">
         <p className="truncate text-sm font-semibold">{producto.name}</p>
         <p className="text-xs text-muted-foreground">
-          {dinero(producto.price, moneda)} · {producto.colors.length} {producto.colors.length === 1 ? 'color' : 'colores'}
+          {dinero(producto.price, moneda)} · {producto.direct_mockup ? 'Mockup propio' : `${producto.colors.length} ${producto.colors.length === 1 ? 'color' : 'colores'}`}
         </p>
       </div>
     </>

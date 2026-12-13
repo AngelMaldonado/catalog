@@ -54,6 +54,8 @@ export interface Product extends RecordModel {
   sort: number
   /** plantillas que se ofrecen (principal + variantes); vacío = sólo `template` */
   variants: string[]
+  /** true cuando la imagen subida ya es el mockup final (sin estampar ni elegir colores) */
+  direct_mockup?: boolean
   expand?: { template?: GarmentTemplate; design?: Design; category?: Category; variants?: GarmentTemplate[] }
 }
 
@@ -117,6 +119,10 @@ export interface Catalog extends RecordModel {
   og_layout: DisenoOg | null
   /** fuente del título (lib/fuentes.ts); vacío = la del tema */
   title_font: string
+  /** color del texto del catálogo (#rrggbb); vacío = automático con contraste contra el fondo */
+  text_color: string
+  /** opacidad de la imagen de fondo (0–100 en texto); vacío = 100 */
+  bg_opacity: string
   /** realce detrás de cada producto; vacío = brillo */
   product_highlight: Realce | ''
   expand?: { theme?: Theme }

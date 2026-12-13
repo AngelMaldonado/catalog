@@ -15,12 +15,20 @@ import { Hoja } from '../components/shell/Hoja'
 import { Button, buttonVariants } from '../components/ui/button'
 import { Input, Label } from '../components/ui/input'
 import { Interruptor, Segmentado } from '../components/ui/controles'
-import { INTER, REALCES, cubrir, pintarProducto, type Realce } from '../catalogo/pintar'
-import { FUENTES, cargarFuente } from '../lib/fuentes'
+import { SelectorFuente } from '../components/ui/SelectorFuente'
+import { INTER, REALCES, cubrir, parsearOpacidad, pintarProducto, type Realce } from '../catalogo/pintar'
+import { cargarFuente } from '../lib/fuentes'
 import { useLibro } from '../catalogo/libro'
 import { confirmar } from '../components/shell/Confirmar'
 
 const NOMBRE_FONDO: Record<FondoPagina, string> = { cover: 'Portada', divider: 'Separador', products: 'Productos', promo: 'Promoción', back: 'Contraportada', filler: 'Relleno (pliego)' }
+const COLORES_TEXTO = [
+  { hex: '#ffffff', nombre: 'Blanco' },
+  { hex: '#141416', nombre: 'Negro' },
+  { hex: '#fbefe0', nombre: 'Crema' },
+  { hex: '#f5c542', nombre: 'Dorado' },
+  { hex: '#c8102e', nombre: 'Rojo' },
+]
 
 /** Crear (sin `catalogo`) o editar un catálogo; los fondos propios se suben desde la creación. Editar agrega publicar,
  *  duplicar y eliminar. */
@@ -37,10 +45,8 @@ export function CatalogoForm({ catalogo, abierta, onClose }: { catalogo?: Catalo
   const [porPagina, setPorPagina] = useState<'1' | '2' | '4'>('4')
   const [realce, setRealce] = useState<Realce>('brillo')
   const [fuente, setFuente] = useState('')
-  // las muestras del selector se ven en su propia letra
-  useEffect(() => {
-    if (abierta) FUENTES.forEach((f) => void cargarFuente(f.id))
-  }, [abierta])
+  const [colorTexto, setColorTexto] = useState('')
+  const [opacidadFondo, setOpacidadFondo] = useState(100)
   const [publicado, setPublicado] = useState(false)
   const [fondos, setFondos] = useState<Partial<Record<FondoPagina, File | null>>>({})
   const [ocupado, setOcupado] = useState<string | null>(null)
@@ -55,6 +61,8 @@ export function CatalogoForm({ catalogo, abierta, onClose }: { catalogo?: Catalo
     setPorPagina(catalogo?.layout ?? '4')
     setRealce(catalogo?.product_highlight || 'brillo')
     setFuente(catalogo?.title_font ?? '')
+    setColorTexto(catalogo?.text_color ?? '')
+    setOpacidadFondo(Math.round(parsearOpacidad(catalogo?.bg_opacity) * 100))
     setPublicado(catalogo?.status === 'published')
     setFondos({})
   }, [abierta, catalogo, editar, temas])
@@ -77,6 +85,8 @@ export function CatalogoForm({ catalogo, abierta, onClose }: { catalogo?: Catalo
       fd.append('layout', porPagina)
       fd.append('product_highlight', realce)
       fd.append('title_font', fuente)
+      fd.append('text_color', colorTexto)
+      fd.append('bg_opacity', opacidadFondo === 100 ? '' : String(opacidadFondo))
       fd.append('status', publicado ? 'published' : 'draft')
       for (const [f, archivo] of Object.entries(fondos)) fd.append(`bg_${f}`, archivo ?? '')
       let guardado = editar ? await pb.collection('catalogs').update<Catalog>(catalogo.id, fd) : await pb.collection('catalogs').create<Catalog>(fd)
@@ -187,17 +197,48 @@ export function CatalogoForm({ catalogo, abierta, onClose }: { catalogo?: Catalo
           <Segmentado etiqueta="Productos por página" valor={porPagina} onCambio={setPorPagina} opciones={[{ valor: '1', texto: '1' }, { valor: '2', texto: '2' }, { valor: '4', texto: '4' }]} />
         </div>
         <div className="space-y-2">
-          <Label>Fuente del catálogo</Label>
-          <div className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-1" data-vaul-no-drag>
-            {[{ id: '', nombre: 'Del tema', familia: undefined as string | undefined }, ...FUENTES].map((f) => (
-              <button key={f.id || 'tema'} type="button" aria-pressed={fuente === f.id} onClick={() => setFuente(f.id)} title={f.nombre}
-                className={cn('h-11 shrink-0 rounded-2xl border px-3 text-lg', fuente === f.id ? 'border-acento bg-acento-tinte text-acento-texto' : '')}
-                style={{ fontFamily: f.familia }}>
-                {f.id ? f.nombre.split(' ')[0] : 'Del tema'}
-              </button>
-            ))}
-          </div>
+          <Label htmlFor="cat-fuente">Fuente del catálogo</Label>
+          <SelectorFuente id="cat-fuente" valor={fuente} onCambio={setFuente} />
           <p className="text-xs text-muted-foreground">Títulos y textos de las páginas. En la ficha del producto sólo el nombre; lo demás se queda legible.</p>
+        </div>
+        <div className="space-y-2">
+          <Label>Color de texto</Label>
+          <div className="flex flex-wrap items-center gap-2">
+            <button type="button" aria-pressed={!colorTexto} onClick={() => setColorTexto('')}
+              className={cn('h-10 rounded-full border px-4 text-sm font-medium', !colorTexto ? 'border-acento bg-acento-tinte text-acento-texto' : 'text-muted-foreground')}>
+              Automático
+            </button>
+            {COLORES_TEXTO.map((col) => (
+              <button key={col.hex} type="button" aria-label={col.nombre} title={col.nombre} aria-pressed={colorTexto.toLowerCase() === col.hex}
+                onClick={() => setColorTexto(col.hex)}
+                className={cn('size-9 rounded-full ring-1 ring-black/20', colorTexto.toLowerCase() === col.hex && 'ring-2 ring-acento ring-offset-2 ring-offset-background')}
+                style={{ background: col.hex }} />
+            ))}
+            <label className={cn('flex h-10 cursor-pointer items-center gap-2 rounded-full border px-3 text-sm font-medium', colorTexto && !COLORES_TEXTO.some((x) => x.hex === colorTexto.toLowerCase()) ? 'border-acento bg-acento-tinte text-acento-texto' : 'text-muted-foreground')}>
+              <span className="size-4 rounded-full ring-1 ring-black/20" style={{ background: colorTexto || '#ffffff' }} />
+              Otro
+              <input type="color" aria-label="Elegir color de texto" value={colorTexto || '#ffffff'} onChange={(e) => setColorTexto(e.target.value)} className="sr-only" />
+            </label>
+          </div>
+          <p className="text-xs text-muted-foreground">Automático calcula el contraste contra el fondo de cada página (cambia a blanco o negro si no se lee bien).</p>
+        </div>
+        <div className="space-y-2">
+          <div className="flex items-center justify-between gap-2">
+            <Label htmlFor="cat-opacidad">Opacidad del fondo</Label>
+            <span className="text-sm text-muted-foreground tabular-nums">{opacidadFondo} %</span>
+          </div>
+          <input
+            id="cat-opacidad"
+            type="range"
+            min={0}
+            max={100}
+            step={5}
+            value={opacidadFondo}
+            onChange={(e) => setOpacidadFondo(Number(e.target.value))}
+            data-vaul-no-drag
+            className="w-full accent-acento"
+          />
+          <p className="text-xs text-muted-foreground">Suaviza la imagen de fondo sobre el color base del tema para que resalten mejor las prendas y el texto.</p>
         </div>
         <div className="space-y-2">
           <Label>Detrás de cada producto</Label>
@@ -210,7 +251,7 @@ export function CatalogoForm({ catalogo, abierta, onClose }: { catalogo?: Catalo
                 </button>
               ))}
             </div>
-            {editar && catalogo && <VistaRealce catalogoId={catalogo.id} realce={realce} fuente={fuente} />}
+            {editar && catalogo && <VistaRealce catalogoId={catalogo.id} realce={realce} fuente={fuente} colorTexto={colorTexto} opacidadFondo={opacidadFondo / 100} fondoNuevo={fondos.products} />}
           </div>
         </div>
 
@@ -278,8 +319,12 @@ export function CatalogoForm({ catalogo, abierta, onClose }: { catalogo?: Catalo
 /** Icono del realce: un círculo de 24 px con el efecto. */
 function MuestraRealce({ tipo }: { tipo: Realce }) {
   return (
-    <span aria-hidden className="relative flex size-6 items-center justify-center rounded-full bg-muted">
-      {tipo === 'brillo' && <span className="size-5 rounded-full bg-[radial-gradient(circle,white_30%,transparent_72%)]" />}
+    <span aria-hidden className={cn('relative flex size-6 items-center justify-center rounded-full', tipo === 'brillo' ? 'bg-foreground/20' : 'bg-muted')}>
+      {tipo === 'brillo' && (
+        <svg viewBox="0 0 24 24" className="size-4 fill-foreground/75 [filter:drop-shadow(0_0_2px_white)_drop-shadow(0_0_1px_white)]">
+          <path d="M16.5 3.5 21 6.5l-2 4-2.5-1.2V20.5h-9V9.3L5 10.5l-2-4 4.5-3h1.8a2.7 2.7 0 0 0 5.4 0h1.8Z" />
+        </svg>
+      )}
       {tipo === 'disco' && <span className="size-5 rounded-full bg-marca/30" />}
       {tipo === 'aro' && <span className="size-5 rounded-full border-2 border-marca/60" />}
       {tipo === 'sombra' && <span className="absolute bottom-1 h-1.5 w-4 rounded-full bg-black/30 blur-[1px]" />}
@@ -289,9 +334,10 @@ function MuestraRealce({ tipo }: { tipo: Realce }) {
 
 /** Cómo se ve un producto del catálogo con el realce elegido: la primera celda de una página de
  *  productos (4 por página), con su pedazo del fondo del tema, pintada con el mismo pintor. */
-function VistaRealce({ catalogoId, realce, fuente }: { catalogoId: string; realce: Realce; fuente: string }) {
+function VistaRealce({ catalogoId, realce, fuente, colorTexto, opacidadFondo, fondoNuevo }: { catalogoId: string; realce: Realce; fuente: string; colorTexto: string; opacidadFondo: number; fondoNuevo?: File | null }) {
   const libro = useLibro(catalogoId, 'movil')
   const [familia, setFamilia] = useState<string | undefined>(undefined)
+  const [bmpFondo, setBmpFondo] = useState<ImageBitmap | undefined>(undefined)
   useEffect(() => {
     let vivo = true
     cargarFuente(fuente).then((f) => vivo && setFamilia(f))
@@ -299,6 +345,17 @@ function VistaRealce({ catalogoId, realce, fuente }: { catalogoId: string; realc
       vivo = false
     }
   }, [fuente])
+  useEffect(() => {
+    if (!(fondoNuevo instanceof File)) {
+      setBmpFondo(undefined)
+      return
+    }
+    let vivo = true
+    createImageBitmap(fondoNuevo).then((b) => vivo && setBmpFondo(b)).catch(() => vivo && setBmpFondo(undefined))
+    return () => {
+      vivo = false
+    }
+  }, [fondoNuevo])
   const lienzo = useRef<HTMLCanvasElement>(null)
   const W = 230
   const H = 290
@@ -307,7 +364,16 @@ function VistaRealce({ catalogoId, realce, fuente }: { catalogoId: string; realc
     const l = libro.data
     const ctx = lienzo.current?.getContext('2d')
     if (!l || !ctx) return
-    const c = { ...l.contexto, realce, porPagina: 4, fuenteTexto: familia ?? INTER }
+    const fondoProductos = bmpFondo ?? l.contexto.fondos.products
+    const c = {
+      ...l.contexto,
+      realce,
+      porPagina: 4,
+      fuenteTexto: familia ?? INTER,
+      colorTexto: colorTexto || undefined,
+      opacidadFondo,
+      fondos: { ...l.contexto.fondos, products: fondoProductos },
+    }
     // unidad como en una página de 100 u de ancho: la celda (41 u) llena la muestra
     const u = W / 46
     const pw = 100 * u
@@ -317,9 +383,14 @@ function VistaRealce({ catalogoId, realce, fuente }: { catalogoId: string; realc
     ctx.fillStyle = c.paleta.background
     ctx.fillRect(0, 0, W, H)
     // el fondo de la página, recorrido para que la celda caiga donde cae la primera
-    if (c.fondos.products) cubrir(ctx, c.fondos.products, -(7 * u - celda.x), -(ph * 0.08 - celda.y), pw, ph, 'cover')
+    if (c.fondos.products && opacidadFondo > 0) {
+      ctx.save()
+      ctx.globalAlpha = opacidadFondo
+      cubrir(ctx, c.fondos.products, -(7 * u - celda.x), -(ph * 0.08 - celda.y), pw, ph, 'cover')
+      ctx.restore()
+    }
     if (producto) pintarProducto(ctx, celda, u, producto, c)
-  }, [libro.data, realce, producto, familia])
+  }, [libro.data, realce, producto, familia, colorTexto, opacidadFondo, bmpFondo])
   return (
     <div className="w-28 shrink-0 space-y-1">
       <canvas ref={lienzo} width={W} height={H} className="block w-full rounded-xl border shadow-sm" aria-label="Vista previa del producto en el catálogo" />

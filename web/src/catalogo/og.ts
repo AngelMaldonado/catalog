@@ -3,7 +3,7 @@
 // (plantilla o personalizada): mockups, título, logo en una esquina, «desde $X». Se genera al
 // publicar y desde el editor «Imagen para redes».
 import type { Libro } from './libro'
-import type { ContextoPintado } from './pintar'
+import { tintaDe, type ContextoPintado } from './pintar'
 import { cantidadOg, elementosDe, ogInicial, pintarElementos, type DisenoOg, type Recursos } from './lienzo'
 
 export const OG_W = 1200
@@ -18,26 +18,38 @@ export function pintarFondoOg(ctx: CanvasRenderingContext2D, W: number, H: numbe
   ctx.fillStyle = c.paleta.background
   ctx.fillRect(0, 0, W, H)
   const f = c.fondos.cover
-  if (!f) return
-  const muestra = document.createElement('canvas')
-  muestra.width = muestra.height = 1
-  const m = muestra.getContext('2d', { willReadFrequently: true })!
-  m.drawImage(f, f.width * 0.45, f.height * 0.45, f.width * 0.1, f.height * 0.1, 0, 0, 1, 1)
-  const [r, g, b] = m.getImageData(0, 0, 1, 1).data
-  const liso = `rgb(${r},${g},${b})`
-  ctx.fillStyle = liso
-  ctx.fillRect(0, 0, W, H)
-  const mitad = (f.width / 2) * (H / f.height)
-  ctx.drawImage(f, 0, 0, f.width / 2, f.height, 0, 0, mitad, H)
-  ctx.drawImage(f, f.width / 2, 0, f.width / 2, f.height, W - mitad, 0, mitad, H)
-  const fundido = (110 / 1200) * W
-  for (const [x0, x1] of [[mitad - fundido, mitad], [W - mitad + fundido, W - mitad]]) {
-    const gr = ctx.createLinearGradient(x0, 0, x1, 0)
-    gr.addColorStop(0, `rgba(${r},${g},${b},0)`)
-    gr.addColorStop(1, liso)
-    ctx.fillStyle = gr
-    ctx.fillRect(Math.min(x0, x1), 0, fundido, H)
+  const op = Math.max(0, Math.min(1, c.opacidadFondo ?? 1))
+  if (!f || op <= 0) return
+  const pintar = (dst: CanvasRenderingContext2D) => {
+    const muestra = document.createElement('canvas')
+    muestra.width = muestra.height = 1
+    const m = muestra.getContext('2d', { willReadFrequently: true })!
+    m.drawImage(f, f.width * 0.45, f.height * 0.45, f.width * 0.1, f.height * 0.1, 0, 0, 1, 1)
+    const [r, g, b] = m.getImageData(0, 0, 1, 1).data
+    const liso = `rgb(${r},${g},${b})`
+    dst.fillStyle = liso
+    dst.fillRect(0, 0, W, H)
+    const mitad = (f.width / 2) * (H / f.height)
+    dst.drawImage(f, 0, 0, f.width / 2, f.height, 0, 0, mitad, H)
+    dst.drawImage(f, f.width / 2, 0, f.width / 2, f.height, W - mitad, 0, mitad, H)
+    const fundido = (110 / 1200) * W
+    for (const [x0, x1] of [[mitad - fundido, mitad], [W - mitad + fundido, W - mitad]]) {
+      const gr = dst.createLinearGradient(x0, 0, x1, 0)
+      gr.addColorStop(0, `rgba(${r},${g},${b},0)`)
+      gr.addColorStop(1, liso)
+      dst.fillStyle = gr
+      dst.fillRect(Math.min(x0, x1), 0, fundido, H)
+    }
   }
+  if (op >= 1) return pintar(ctx)
+  const off = document.createElement('canvas')
+  off.width = W
+  off.height = H
+  pintar(off.getContext('2d')!)
+  ctx.save()
+  ctx.globalAlpha = op
+  ctx.drawImage(off, 0, 0)
+  ctx.restore()
 }
 
 /** Productos del catálogo en el orden del libro (los «primeros» son los de las primeras páginas). */
@@ -59,7 +71,7 @@ export async function recursosOg(libro: Libro, d: DisenoOg): Promise<Recursos> {
   return {
     logo: c.negocio.logo,
     productos: await Promise.all(ids.map((pid) => libro.grandeDe(pid))),
-    tinta: c.paleta.ink,
+    tinta: tintaDe(c, 'cover'),
     acento: c.paleta.accent,
     fuenteTitulo: c.fuenteTitulo,
     fuenteTexto: c.fuenteTexto,

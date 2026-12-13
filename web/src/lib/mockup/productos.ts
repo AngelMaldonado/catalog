@@ -3,7 +3,7 @@
 import { pb } from '../pb'
 import type { Catalog, Category, Design, GarmentTemplate, Product, ProductRender } from '../types'
 import { COLOCACION_INICIAL, type Arte, type Colocacion } from './componer'
-import { capasDe, componerEnLienzo, exportarRender, leerDiseno } from './navegador'
+import { capasDe, componerEnLienzo, exportarRender, leerDiseno, renderDirectoEnLienzo } from './navegador'
 
 export type Progreso = (hechos: number, total: number, etapa: string) => void
 
@@ -129,6 +129,64 @@ export async function crearProductos(opts: {
     }
   }
   return creados
+}
+
+/** Crea productos cuya imagen ya es el mockup final: sin estampar en plantilla ni colores. */
+export async function crearProductosDirectos(opts: {
+  catalogo: Catalog
+  archivos: File[]
+  plantilla: GarmentTemplate
+  categorias: Category[]
+  marca: string
+  onProgreso: Progreso
+}): Promise<number> {
+  const { catalogo, archivos, plantilla, categorias, marca, onProgreso } = opts
+  const total = archivos.length
+  let hechos = 0
+  onProgreso(0, total, 'Preparando…')
+  const existentes = await pb.collection('products').getList(1, 1, { filter: pb.filter('catalog = {:c}', { c: catalogo.id }) })
+  let orden = existentes.totalItems
+  const disenos = await pb.collection('designs').getList(1, 1, { filter: pb.filter('catalog = {:c}', { c: catalogo.id }) })
+  let numero = disenos.totalItems
+  for (const archivo of archivos) {
+    const leido = await leerDiseno(archivo, { directo: true })
+    const nombre = nombreDe(archivo, ++numero)
+    onProgreso(hechos, total, nombre)
+    const fd = new FormData()
+    fd.append('catalog', catalogo.id)
+    fd.append('name', nombre)
+    fd.append('file', archivo)
+    fd.append('width', String(leido.w))
+    fd.append('height', String(leido.h))
+    const diseno = await pb.collection('designs').create<Design>(fd)
+    const producto = await pb.collection('products').create<Product>({
+      catalog: catalogo.id,
+      design: diseno.id,
+      template: plantilla.id,
+      category: categorias.find((c) => c.name === plantilla.category_name)?.id ?? '',
+      name: nombre,
+      price: plantilla.base_price,
+      placement: COLOCACION_INICIAL,
+      colors: [],
+      sizes: plantilla.sizes,
+      sort: ++orden,
+      variants: [],
+      direct_mockup: true,
+    })
+    const lienzo = await renderDirectoEnLienzo(archivo)
+    const { r960, r480 } = await exportarRender(lienzo, marca)
+    const ext = r960.type === 'image/png' ? 'png' : 'webp'
+    const fr = new FormData()
+    fr.append('product', producto.id)
+    fr.append('color', '_mockup')
+    fr.append('template', plantilla.id)
+    fr.append('img_960', new File([r960], `mockup-960.${ext}`, { type: r960.type }))
+    fr.append('img_480', new File([r480], `mockup-480.${ext}`, { type: r480.type }))
+    await pb.collection('product_renders').create(fr)
+    onProgreso(++hechos, total, nombre)
+    await pausa()
+  }
+  return archivos.length
 }
 
 /** El original es un archivo protegido: se descarga con token de archivo. */
