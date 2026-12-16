@@ -93,6 +93,9 @@ export function CatalogDetailPage() {
     >
       {c && (
         <section className="mx-3 mt-3 rounded-3xl border bg-card p-4 shadow-sm sm:mx-auto sm:w-full sm:max-w-3xl">
+          <Button className="mb-3 w-full" onClick={() => setHoja('productos')}>
+            <ImagePlus /> Agregar diseños
+          </Button>
           <div className="flex flex-wrap items-center gap-2">
             <Estado tono={c.status === 'published' ? 'exito' : 'neutro'} texto={c.status === 'published' ? 'Publicado' : 'Borrador'} />
             <span className="text-sm text-muted-foreground">
@@ -124,11 +127,7 @@ export function CatalogDetailPage() {
 
       {productos.isPending && <p className="p-6 text-muted-foreground">Cargando…</p>}
       {productos.data?.length === 0 && (
-        <Vacio icono={Shirt} titulo="Sin productos" texto="Suelta tus diseños y se generan los mockups de cada prenda en los colores que elijas.">
-          <Button onClick={() => setHoja('productos')}>
-            <ImagePlus /> Agregar diseños
-          </Button>
-        </Vacio>
+        <Vacio icono={Shirt} titulo="Sin productos" texto="Suelta tus diseños y se generan los mockups de cada prenda en los colores que elijas." />
       )}
       {!!productos.data?.length && (
         <div className="mx-3 mt-4 mb-6 space-y-5 sm:mx-auto sm:w-full sm:max-w-3xl">
@@ -157,9 +156,6 @@ export function CatalogDetailPage() {
               onAlternar={alternar}
             />
           ))}
-          <Button variant="outline" className="w-full" onClick={() => setHoja('productos')}>
-            <ImagePlus /> Agregar diseños
-          </Button>
         </div>
       )}
       {c && <NuevosProductos catalogo={c} abierta={hoja === 'productos'} onClose={() => setHoja(null)} />}
